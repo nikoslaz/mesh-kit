@@ -142,3 +142,44 @@ Before removal no tet has a point inside its circumsphere. After removal they do
 at 300 points, 5739 of 19419 at 3000. The flips choose tets by quality, not by the
 empty-circumsphere rule, so the result is no longer a Delaunay triangulation. That is a
 trade-off, not a bug, but it must be kept in mind when using these meshes.
+
+## 3D Delaunay refinement
+
+`meshkit_cli refine 2 <points>`: the cube corners plus random points (seed 42), refined until every
+tet has radius-edge ratio <= 2, `-O2`, the same Linux sandbox as above. "Slivers" are tets with
+radius ratio 3r/R below 0.1, as in the sliver-removal table.
+
+```
+  points   points after   tets before   tets after   worst R/l before   slivers before   slivers after   worst 3r/R after   seconds
+     300           1625          1915         6586              821              323              33             0.022          0.08
+    1000           4441          6556        19630             1670              803             132             0.0081         0.42
+    3000          11227         19875        52860            35174             1721             259             0.0042         2.11
+   10000          29641         66821       149931            35174             4181             761             0.0039         16.3
+```
+
+With a limit of 1.5 (no termination guarantee, but it converges), 1000 points give 7554 points and
+34985 tets in 1.05 s, with 100 slivers.
+
+Refinement also fixes the flat tets against the hull that sliver removal cannot touch (worst 3r/R
+1.6e-6 -> 0.022 at 300 points), because it splits the hull triangles. It does not remove slivers:
+a sliver can have radius-edge ratio as low as about 0.7, so it passes the test. The slivers that
+remain are interior ones, and the mesh is still Delaunay, so sliver removal can run afterwards.
+
+### Speed
+
+The first working version (rebuild the segment list with exact `orient3d` after every boundary
+insertion) took 10 s for 500 points. Keeping the segment list and splitting it together with the
+mesh brought that to 0.6 s. Looking segments up in a map instead of scanning the list gave another
+5x:
+
+```
+  points   segment list scan   map lookup
+     300              0.29 s       0.08 s
+    1000              1.99 s       0.42 s
+    3000             11.0 s        2.11 s
+   10000             73.5 s       16.3 s
+```
+
+The growth is still about quadratic. After every boundary insertion all hull triangles are found
+again (a scan over every tet) and checked for encroachment, and every pass scans every tet for bad
+ones. Checking only the tets and hull triangles that an insertion changed is the next step.

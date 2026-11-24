@@ -1,4 +1,5 @@
 #include "delaunay.hpp"
+#include "delaunay3d.hpp"
 #include "topology.hpp"
 #include <algorithm>
 #include <array>
@@ -234,6 +235,54 @@ static TetMesh makeGhostMesh(const Point3& p0, const Point3& p1, const Point3& p
     return mesh;
 }
 
+bool isGhost(const Tet& t) {
+    if (ghostSlot(t) != -1) { return true; }
+    return false;
+}
+
+TetMesh buildGhostMesh(const std::vector<Point3>& points, std::vector<int>& seq) {
+    seq.clear();
+    std::vector<int> order = spatialOrder(points);
+
+    // the first 4 non-coplanar points (in insertion order) form the starting tet
+    std::array<int,4> st = findStartTet(points, order);
+    if (st[0] == -1) return TetMesh{};   // every point is coplanar: no tets
+
+    // insertion sequence: the 4 start points first, then the rest in spatial order
+    seq.reserve(order.size());
+    for (int k : st) seq.push_back(order[k]);
+    for (int k = 0; k < static_cast<int>(order.size()); k++)
+        if (k != st[0] && k != st[1] && k != st[2] && k != st[3]) seq.push_back(order[k]);
+
+    // points[0] = GHOST, points[1..4] = start points, then one point per insertion
+    TetMesh mesh = makeGhostMesh(points[seq[0]], points[seq[1]], points[seq[2]], points[seq[3]]);
+    for (std::size_t k = 4; k < seq.size(); k++) {
+        insertPoint3d(mesh, points[seq[k]]);
+    }
+
+    return mesh;
+}
+
+TetMesh stripGhosts(const TetMesh& g) {
+    TetMesh result;
+    if (g.points.empty()) return result;
+
+    result.points.assign(g.points.begin() + 1, g.points.end());
+
+    for (std::size_t i = 0; i < g.tets.size(); i++) {
+        if (isGhost(g.tets[i])) { continue; }
+
+        Tet tet = {g.tets[i].v0 - 1, g.tets[i].v1 - 1, g.tets[i].v2 - 1, g.tets[i].v3 - 1};
+        result.addTet(tet);
+    }
+
+    buildNeighbours(result);
+
+    return result;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------ //
+
 // true if p lies inside the circumsphere of tet t (for a ghost tet: p "sees" its hull face)
 static bool inConflict(const TetMesh& mesh, int t, const Point3& p) {
     const Tet& tet = mesh.tets[t];
@@ -290,6 +339,12 @@ static int walkToConflict(const TetMesh& mesh, int start, const Point3& p) {
         t = next;
     }
     return -1;   // only if the neighbours are broken
+}
+
+int locateTet3d(const TetMesh& mesh, const Point3& p) {
+    if (mesh.tets.empty()) return -1;
+    int hint = (mesh.lastTet >= 0 && mesh.lastTet < static_cast<int>(mesh.tets.size())) ? mesh.lastTet : 0;
+    return walkToConflict(mesh, hint, p);
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ //
@@ -401,46 +456,21 @@ int insertPoint3d(TetMesh& mesh, Point3 p) {
 // ------------------------------------------------------------------------------------------------------------------------------------------------ //
 
 TetMesh delaunay3d(const std::vector<Point3>& points) {
-    if (points.empty()) return TetMesh{};
-    std::vector<int> order = spatialOrder(points);
-
-    // the first 4 non-coplanar points (in insertion order) form the starting tet
-    std::array<int,4> st = findStartTet(points, order);
-    if (st[0] == -1) {   // every point is coplanar: no tets
-        TetMesh flat;
-        flat.points = points;
-        return flat;
-    }
-
-    // insertion sequence: the 4 start points first, then the rest in spatial order
     std::vector<int> seq;
-    seq.reserve(order.size());
-    for (int k : st) seq.push_back(order[k]);
-    for (int k = 0; k < static_cast<int>(order.size()); k++)
-        if (k != st[0] && k != st[1] && k != st[2] && k != st[3]) seq.push_back(order[k]);
-
-    // points[0] = GHOST, points[1..4] = start points, then one point per insertion
-    TetMesh mesh = makeGhostMesh(points[seq[0]], points[seq[1]], points[seq[2]], points[seq[3]]);
-    for (std::size_t k = 4; k < seq.size(); k++) {
-        insertPoint3d(mesh, points[seq[k]]);
-    }
-
-    // drop the ghost tets and renumber: mesh vertex v (>= 1) is input point seq[v - 1]
-    std::vector<Tet> real;
-    for (const auto& t : mesh.tets) {
-        if (ghostSlot(t) != -1) continue;
-        Tet r;
-        r.v0 = seq[t.v0 - 1];
-        r.v1 = seq[t.v1 - 1];
-        r.v2 = seq[t.v2 - 1];
-        r.v3 = seq[t.v3 - 1];
-        real.push_back(r);
-    }
+    TetMesh ghost = buildGhostMesh(points, seq);
 
     TetMesh result;
     result.points = points;   // keep the input numbering
-    result.tets = real;
+    if (seq.empty()) return result;   // empty or coplanar input: no tets
+
+    // stripped vertex v is input point seq[v]
+    result.tets = stripGhosts(ghost).tets;   // neighbours stay valid: they index tets, not vertices
+    for (auto& t : result.tets) {
+        t.v0 = seq[t.v0];
+        t.v1 = seq[t.v1];
+        t.v2 = seq[t.v2];
+        t.v3 = seq[t.v3];
+    }
     result.lastTet = 0;
-    buildNeighbours(result);  // hull faces get -1 again
     return result;
 }

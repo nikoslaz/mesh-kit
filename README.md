@@ -52,6 +52,18 @@ Inside the cube, flips and smoothing replace many thin slivers with fewer, large
 skin on the cube faces is the same in both: those flat tets lie against the hull, which the flips
 never change.*
 
+### Delaunay refinement
+
+| Plain Delaunay (6,556 tets) | After refinement (19,630 tets) |
+|---|---|
+| ![before refinement](docs/images/refine_before.png) | ![after refinement](docs/images/refine_after.png) |
+
+*`meshkit_cli tets 0.1 1000` and `meshkit_cli refine 2 1000`: the cube corners plus the same 1,000
+random points, cut through the middle with a crinkle clip (same plane, camera and colour range 0-1
+in both). Plain Delaunay leaves flat tets (dark blue) all over the outer skin of the cube.
+Refinement splits the hull triangles and inserts circumcentres until every tet has radius-edge
+ratio at most 2: the skin is no longer dark, and 4,441 points and 19,630 tets come out.*
+
 ## Features
 
 - **Delaunay triangulation** (Bowyer-Watson) using robust adaptive-precision orientation and
@@ -66,10 +78,18 @@ never change.*
   and total volume equal to the convex hull (see `tests/test_delaunay3d.cpp`). Tet quality is
   measured with the radius ratio `3r/R` and can be written to VTK as cell data. 100,000 random
   points give 672,000 tets in about 2 s (`docs/benchmarks.md`).
+- **3D Delaunay refinement** (Shewchuk): the convex hull of the input (a box) is refined until
+  every tet has radius-edge ratio `R / shortest edge` at most a given limit (default 2). A bad tet
+  is split at its circumcentre; if that point would encroach the boundary, the boundary is split
+  instead (a box edge at its midpoint, a hull triangle at its circumcentre), and boundary elements
+  encroached by existing vertices are always split first. On 1,000 random points plus the cube
+  corners: 4,441 points and 19,630 tets in 0.4 s, every tet within the limit, the mesh still
+  Delaunay, and slivers below 0.1 down from 803 to 132 (see `docs/benchmarks.md`).
 - **Quality mesh generation** (Ruppert's algorithm): give it a boundary (points, segments,
   holes) and a limit on the radius-edge ratio, and it returns a mesh whose triangles all
   respect the limit, with every boundary segment kept as mesh edges (see below).
-- **Quality metrics**: per-triangle minimum angle and radius-edge ratio; per-tet radius ratio.
+- **Quality metrics**: per-triangle minimum angle and radius-edge ratio; per-tet radius ratio
+  and radius-edge ratio.
 - **Sliver removal** (3D): 3-2 and 2-3 flips, each accepted only if the worst tet around it gets
   better, alternated with guarded Laplacian smoothing. Edges and faces on the hull are never
   changed, and neighbours are updated locally after each flip. On 10,000 random points plus the
@@ -163,6 +183,7 @@ ctest --test-dir build --output-on-failure   # or: ./test.sh
 ./build/meshkit_cli demo                # writes output/random60_before/after.vtk
 ./build/meshkit_cli plate [ratio] [n]   # quality mesh of a plate with a hole, see above
 ./build/meshkit_cli tets [thr] [n]      # 3D: random points, then sliver removal; writes output/tets_before/after.vtk
+./build/meshkit_cli refine [ratio] [n]  # 3D: random points, then Delaunay refinement; writes output/refine.vtk
 ```
 
 Config file (`tests/convert.cfg`):
@@ -210,11 +231,11 @@ It also prints a histogram of the minimum angles before and after smoothing for 
 ## Project layout
 
 ```
-include/        public headers (mesh, geometry, delaunay, delaunay3d, domain, refine, topology, quality,
+include/        public headers (mesh, geometry, delaunay, delaunay3d, domain, refine, refine3d, topology, quality,
                 smoothing, mesh_io, vtk_writer, predicate)
 src/            library implementation (libmeshkit); predicate.c is Shewchuk's C code
 apps/main.cpp   meshkit_cli
-tests/          unit tests (geometry, Delaunay 2D/3D, sliver removal, domain, refinement, topology, I/O),
+tests/          unit tests (geometry, Delaunay 2D/3D, sliver removal, domain, refinement 2D/3D, topology, I/O),
                 sample config and meshes in tests/data/
 scripts/        Python sample generator and batch quality report
 docs/images/    screenshots used in this README
@@ -234,6 +255,9 @@ output/         generated files (VTK, Nastran, CSV); not committed
   face, not an edge). A tet is positive when `orient3d(v0,v1,v2,v3) > 0`. 3D insertion finds the
   cavity of tets whose circumsphere contains the point, then fills it with one tet per boundary
   face; there can be fewer new tets than old ones, so spare slots are removed.
+- 3D insertion uses a vertex at infinity (point 0) and ghost tets over the hull faces.
+  `buildGhostMesh` keeps them, `refine3d` works on that mesh (the hull triangles are the real faces
+  of the ghost tets), and `stripGhosts` removes them at the end.
 - Refinement keeps the super-triangle in the mesh until the end, so point indices stay
   stable while points are inserted; the interior is extracted once, at the end.
 - Adding a format means adding one `MeshReader`/`MeshWriter` subclass and one line in its
@@ -241,6 +265,8 @@ output/         generated files (VTK, Nastran, CSV); not committed
 
 ## Roadmap
 
+- 3D refinement: check only what each insertion changed (now about quadratic), then meshing a
+  closed STL surface (boundary recovery, removing the outside tets)
 - Restoring the Delaunay property after sliver removal (currently many tets are not Delaunay afterwards)
 - Sliver removal next to the hull, and point insertion for slivers that flips cannot fix
 - Multithreaded smoothing and quality evaluation, with benchmarks on large meshes

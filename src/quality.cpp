@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <limits>
 
 // Angle (in radians) at `corner` formed by the segments corner->p and corner->q.
 double angleAt(const Point& corner, const Point& p, const Point& q) {
@@ -48,19 +49,19 @@ double radiusEdgeRatio(const Point& a, const Point& b, const Point& c) {
     return R / shortest;
 }
 
-static Point3 sub(const Point3& p, const Point3& q) {
+Point3 sub(const Point3& p, const Point3& q) {
     return  Point3 {p.x - q.x, p.y - q.y, p.z - q.z};
 }     
 
-static double dot(const Point3& p, const Point3& q) {
+double dot(const Point3& p, const Point3& q) {
     return (p.x*q.x + p.y*q.y + p.z*q.z);
 }
 
-static Point3 cross(const Point3& p, const Point3& q){
+Point3 cross(const Point3& p, const Point3& q){
     return Point3{p.y*q.z - p.z*q.y, p.z*q.x - p.x*q.z, p.x*q.y - p.y*q.x};
 }
 
-static double norm(const Point3& p) {
+double norm(const Point3& p) {
     return std::sqrt(dot(p, p));
 }
 
@@ -89,6 +90,25 @@ double tetRadiusRatio(const Point3& a, const Point3& b, const Point3& c, const P
     double R = norm(top) / (2 * vol6);
 
     return 3 * r / R;
+}
+
+double tetRadiusEdgeRatio(const Point3& a, const Point3& b, const Point3& c, const Point3& d) {
+    if (dot(sub(b,a), cross(sub(c,a), sub(d,a))) == 0) {
+        return std::numeric_limits<double>::infinity();
+    }
+    
+    Point3 circ = circumcenter(a, b, c, d);
+
+    double R = norm(sub(circ, a));  
+    double ab = norm(sub(b, a));
+    double ac = norm(sub(c, a));
+    double ad = norm(sub(d, a));
+    double bc = norm(sub(c, b));
+    double bd = norm(sub(d, b));
+    double cd = norm(sub(d, c));
+    double shortest = std::min({ab, ac, ad, bc, bd, cd});
+    
+    return R / shortest;
 }
 
 std::vector<double> tetQualities(const TetMesh& mesh) {

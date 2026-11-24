@@ -4,6 +4,9 @@
 //   meshkit_cli tets [threshold] [points]
 //                              random 3D points plus the cube corners, Delaunay tetrahedralized, then sliver
 //                              removal (flips + smoothing); writes output/tets_before.vtk and tets_after.vtk
+//   meshkit_cli refine [ratio] [points]
+//                              random 3D points plus the cube corners, Delaunay refinement until every tet has
+//                              radius-edge ratio <= ratio (default 2); writes output/refine.vtk
 //   meshkit_cli plate [ratio] [n]
 //                              10x10 plate with a circular hole (n boundary segments, default 16),
 //                              meshed with Ruppert refinement (max radius-edge ratio, default sqrt(2));
@@ -27,6 +30,7 @@
 #include "mesh_io.hpp"
 #include "quality.hpp"
 #include "refine.hpp"
+#include "refine3d.hpp"
 #include "smoothing.hpp"
 #include "topology.hpp"
 #include "vtk_writer.hpp"
@@ -162,11 +166,45 @@ static void tets(double threshold, int n) {
     writeVTK(mesh, "output/tets_after.vtk", "radius_ratio", tetQualities(mesh));
 }
 
+// Random points in the unit cube plus its 8 corners, then 3D Delaunay refinement (refine3d).
+static void refine(double ratio, int n) {
+    std::filesystem::create_directories("output");
+    std::vector<Point3> pts;
+    for (int i = 0; i < 8; i++) pts.push_back({double(i & 1), double((i >> 1) & 1), double((i >> 2) & 1)});
+    std::mt19937 rng(42);
+    for (int i = 0; i < n; i++)
+        pts.push_back({rng() / 4294967296.0, rng() / 4294967296.0, rng() / 4294967296.0});
+
+    auto worstRadiusEdge = [](const TetMesh& m) {
+        double w = 0;
+        for (const auto& t : m.tets)
+            w = std::max(w, tetRadiusEdgeRatio(m.points[t.v0], m.points[t.v1], m.points[t.v2], m.points[t.v3]));
+        return w;
+    };
+
+    TetMesh before = delaunay3d(pts);
+    std::cout << "before_points " << before.points.size() << "\n"
+              << "before_worst_radius_edge " << worstRadiusEdge(before) << "\n";
+    printTetStats("before", before, 0.1);
+
+    auto t0 = std::chrono::steady_clock::now();
+    TetMesh mesh = refinedDelaunay3d(pts, ratio, 10000000);
+    double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+
+    std::cout << "after_points " << mesh.points.size() << "\n"
+              << "after_worst_radius_edge " << worstRadiusEdge(mesh) << "\n";
+    printTetStats("after", mesh, 0.1);
+    std::cout << "seconds " << seconds << "\n"
+              << "wrote output/refine.vtk\n";
+    writeVTK(mesh, "output/refine.vtk", "radius_ratio", tetQualities(mesh));
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::cerr << "usage: meshkit_cli <config.cfg>\n"
                   << "       meshkit_cli demo\n"
                   << "       meshkit_cli tets [threshold] [points]\n"
+                  << "       meshkit_cli refine [max_ratio] [points]\n"
                   << "       meshkit_cli plate [max_ratio] [hole_segments]\n";
         return 1;
     }
@@ -185,6 +223,19 @@ int main(int argc, char** argv) {
             if (threshold <= 0 || threshold > 1) throw std::runtime_error("threshold must be in (0, 1]");
             if (n < 0) throw std::runtime_error("points must not be negative");
             tets(threshold, n);
+        }
+        else if (arg == "refine") {
+            double ratio = 2.0;
+            int n = 300;
+            try {
+                if (argc > 2) ratio = std::stod(argv[2]);
+                if (argc > 3) n = std::stoi(argv[3]);
+            } catch (const std::exception&) {
+                throw std::runtime_error("usage: meshkit_cli refine [max_ratio] [points] (both numbers)");
+            }
+            if (!(ratio > 0)) throw std::runtime_error("max_ratio must be positive");
+            if (n < 0) throw std::runtime_error("points must not be negative");
+            refine(ratio, n);
         }
         else if (arg == "plate") {
             double ratio = std::sqrt(2.0);

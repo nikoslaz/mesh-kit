@@ -1,6 +1,7 @@
 #include "geometry.hpp"
 #include "predicate.hpp"
 #include "topology.hpp"
+#include "quality.hpp"
 #include <algorithm>
 #include <array>
 #include <map>
@@ -88,6 +89,25 @@ Point circumcenter(const Point& a, const Point& b, const Point& c) {
     double uy = (bx*c2 - cx*b2) / d;
 
     return {a.x + ux, a.y + uy};
+}
+
+Point3 circumcenter(const Point3& a, const Point3& b, const Point3& c, const Point3& d) { 
+    Point3 u = sub(b, a);
+    Point3 v = sub(c, a);
+    Point3 w = sub(d, a);
+    
+    Point3 cu = cross(v, w), cv = cross(w, u), cw = cross(u, v);
+    double D = dot(u, cu);
+    double uu = dot(u, u), vv = dot(v, v), ww = dot(w, w);
+    Point3 top{uu * cu.x + vv * cv.x + ww * cw.x,
+               uu * cu.y + vv * cv.y + ww * cw.y,
+               uu * cu.z + vv * cv.z + ww * cw.z};
+
+    top.x = top.x / (D * 2) + a.x;
+    top.y = top.y / (D * 2) + a.y;
+    top.z = top.z / (D * 2) + a.z;
+
+    return top;
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ //

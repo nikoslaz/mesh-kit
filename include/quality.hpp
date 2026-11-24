@@ -12,8 +12,13 @@ std::vector<double> minAngles(const Mesh& mesh);
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ //
 
+Point3 sub(const Point3& p, const Point3& q);
+double dot(const Point3& p, const Point3& q);
+Point3 cross(const Point3& p, const Point3& q);
+double norm(const Point3& p);
 double radiusEdgeRatio(const Point& a, const Point& b, const Point& c); // 2D
 double tetRadiusRatio(const Point3& a, const Point3& b, const Point3& c, const Point3& d); // 3D, 3r/R in [0,1]
+double tetRadiusEdgeRatio(const Point3& a, const Point3& b, const Point3& c, const Point3& d);
 std::vector<double> tetQualities(const TetMesh& mesh);                                     // one radius ratio per tet
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ //

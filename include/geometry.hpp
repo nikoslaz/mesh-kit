@@ -19,7 +19,9 @@ bool encroaches(const Point& a, const Point& b, const Point& p);
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ //
 
-Point circumcenter(const Point& a, const Point& b, const Point& c); 
+Point circumcenter(const Point& a, const Point& b, const Point& c);
+Point3 circumcenter(const Point3& a, const Point3& b, const Point3& c, const Point3& d);
+ 
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ //
 

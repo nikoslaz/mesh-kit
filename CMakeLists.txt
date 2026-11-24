@@ -20,6 +20,7 @@ add_library(meshkit
     src/refine.cpp
     src/topology.cpp
     src/delaunay3d.cpp
+    src/refine3d.cpp
 )
 # Shewchuk's predicates need every floating-point operation rounded separately: no fused
 # multiply-add (-ffp-contract=off) and never -ffast-math. -w silences his old-style C.
@@ -38,7 +39,7 @@ target_link_libraries(meshkit_bench PRIVATE meshkit)
 
 # Tests:  cmake --build build && ctest --test-dir build
 enable_testing()
-foreach(t test_geometry test_delaunay test_io test_domain test_refine test_topology test_delaunay3d)
+foreach(t test_geometry test_delaunay test_io test_domain test_refine test_topology test_delaunay3d test_refine3d)
     add_executable(${t} tests/${t}.cpp)
     target_link_libraries(${t} PRIVATE meshkit)
     add_test(NAME ${t} COMMAND ${t} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
