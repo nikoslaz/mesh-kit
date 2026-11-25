@@ -21,7 +21,6 @@ add_library(meshkit
     src/topology.cpp
     src/delaunay3d.cpp
     src/refine3d.cpp
-    src/stl.cpp
 )
 # OpenMP: on by default; without it the library builds serially (the pragmas are ignored).
 option(MESHKIT_USE_OPENMP "Build with OpenMP" ON)
