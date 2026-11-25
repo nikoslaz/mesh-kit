@@ -124,6 +124,53 @@ std::vector<double> tetQualities(const TetMesh& mesh) {
     return q;
 }
 
+std::array<double, 6> tetDihedralAngles(const Point3& a, const Point3& b, const Point3& c, const Point3& d) {
+    // The angle at edge pq between faces pqr and pqs is the angle between the normals
+    // (q-p) x (r-p) and (q-p) x (s-p).
+    auto angle = [](const Point3& p, const Point3& q, const Point3& r, const Point3& s) {
+        Point3 e  = sub(q, p);
+        Point3 n1 = cross(e, sub(r, p));
+        Point3 n2 = cross(e, sub(s, p));
+        double len = norm(n1) * norm(n2);
+        if (len == 0) return 0.0;                                   // a flat face
+        double c = std::clamp(dot(n1, n2) / len, -1.0, 1.0);
+        return std::acos(c) * 180.0 / std::numbers::pi;
+    };
+    return {angle(a, b, c, d), angle(a, c, b, d), angle(a, d, b, c),
+            angle(b, c, a, d), angle(b, d, a, c), angle(c, d, a, b)};
+}
+
+TetMeshQuality tetMeshQuality(const TetMesh& mesh) {
+    TetMeshQuality r;
+    r.tets = mesh.tets.size();
+    if (mesh.tets.empty()) return r;
+
+    r.minDihedral = 180.0;
+    r.maxDihedral = 0.0;
+    r.worstRadiusRatio = 1.0;
+    double ratioSum = 0;
+    for (const auto& t : mesh.tets) {
+        const Point3& a = mesh.points[t.v0];
+        const Point3& b = mesh.points[t.v1];
+        const Point3& c = mesh.points[t.v2];
+        const Point3& d = mesh.points[t.v3];
+
+        r.volume += std::fabs(dot(sub(b, a), cross(sub(c, a), sub(d, a)))) / 6.0;
+
+        for (double angle : tetDihedralAngles(a, b, c, d)) {
+            r.minDihedral = std::min(r.minDihedral, angle);
+            r.maxDihedral = std::max(r.maxDihedral, angle);
+        }
+
+        double q = tetRadiusRatio(a, b, c, d);
+        ratioSum += q;
+        r.worstRadiusRatio = std::min(r.worstRadiusRatio, q);
+        r.radiusRatioHistogram[std::min<std::size_t>(9, static_cast<std::size_t>(q * 10))]++;
+    }
+    r.meanRadiusRatio = ratioSum / static_cast<double>(r.tets);
+    return r;
+}
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------ //
 
 double worstQuality(const TetMesh& mesh, const Tet* tets, int count) {

@@ -74,6 +74,22 @@ in both). Plain Delaunay leaves flat tets (dark blue) all over the outer skin of
 Refinement splits the hull triangles and inserts circumcentres until every tet has radius-edge
 ratio at most 2: the skin is no longer dark, and 4,441 points and 19,630 tets come out.*
 
+Both commands print a quality report (`tetMeshQuality`): total volume, smallest and largest dihedral angle,
+mean and worst radius ratio, and a histogram of the radius ratio in bins of 0.1. For
+`meshkit_cli refine 2 2000`:
+
+| | Plain Delaunay | After refinement |
+|---|---|---|
+| points | 2,008 | 8,153 |
+| volume | 1 | 1 |
+| radius ratio, mean / worst | 0.48 / 7.7e-10 | 0.61 / 0.0091 |
+| dihedral angle, min / max | 0.0009° / 179.998° | 0.45° / 179.26° |
+| tets with radius ratio < 0.1 | 1,312 | 184 |
+
+Refinement bounds the radius-edge ratio, which removes the badly shaped tets except slivers (four nearly
+coplanar vertices on a sphere): their radius-edge ratio is fine, so the extreme dihedral angles remain.
+Sliver removal (`meshkit_cli tets`) is the step that targets them.
+
 ## Features
 
 - **Delaunay triangulation** (Bowyer-Watson) using robust adaptive-precision orientation and

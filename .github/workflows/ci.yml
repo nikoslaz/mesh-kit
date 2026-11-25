@@ -28,3 +28,23 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release $OMP_HINT
           cmake --build build
           ctest --test-dir build --output-on-failure
+
+  # Debug build with AddressSanitizer + UndefinedBehaviorSanitizer: any out-of-bounds access, use after
+  # free, signed overflow etc. fails the test. Only the C++ code is instrumented (CMAKE_CXX_FLAGS):
+  # Shewchuk's predicate.c is C and deliberately left out, as its expansion arithmetic reads one element
+  # past the end of an array (the value is never used).
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build with ASan + UBSan and run ctest
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: |
+          cmake -S . -B build_san -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          cmake --build build_san -j
+          ctest --test-dir build_san --output-on-failure

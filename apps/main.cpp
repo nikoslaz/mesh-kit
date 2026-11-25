@@ -141,6 +141,14 @@ static void printTetStats(const std::string& label, const TetMesh& mesh, double 
               << label << "_slivers " << findSlivers(mesh, threshold).size() << "\n"
               << label << "_mean " << mean << "\n"
               << label << "_worst " << worst << "\n";
+
+    TetMeshQuality r = tetMeshQuality(mesh);
+    std::cout << label << "_volume " << r.volume << "\n"
+              << label << "_min_dihedral " << r.minDihedral << "\n"
+              << label << "_max_dihedral " << r.maxDihedral << "\n"
+              << label << "_radius_ratio_histogram";       // 10 counts, bins of width 0.1 from 0 to 1
+    for (std::size_t n : r.radiusRatioHistogram) std::cout << " " << n;
+    std::cout << "\n";
 }
 
 // Random points in the unit cube plus its 8 corners, Delaunay tetrahedralized, then sliver removal.
