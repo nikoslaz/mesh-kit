@@ -2,6 +2,9 @@
 #include "geometry.hpp"
 #include "quality.hpp"
 
+#include <algorithm>
+#include <cstdint>
+
 std::vector<bool> boundaryVertices(const Mesh& mesh) {
     std::vector<bool> result(mesh.meshPoint.size(), false);
     std::vector<std::uint64_t> keys;

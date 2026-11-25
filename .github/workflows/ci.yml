@@ -17,8 +17,14 @@ jobs:
       - name: Build and run the test suites (test.sh)
         run: BUILD_DIR=build_scripts ./test.sh
 
+      - name: Install OpenMP (macOS only, Apple clang ships without it)
+        if: runner.os == 'macOS'
+        run: brew install libomp
+
       - name: Build with CMake and run ctest
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          OMP_HINT=""
+          if [ "$RUNNER_OS" = "macOS" ]; then OMP_HINT="-DOpenMP_ROOT=$(brew --prefix libomp)"; fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release $OMP_HINT
           cmake --build build
           ctest --test-dir build --output-on-failure
