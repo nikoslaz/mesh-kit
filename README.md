@@ -168,13 +168,77 @@ topology is consistent (Euler's formula V − E + F = 0 for a plate with one hol
 
 ## Build and test
 
-Requires CMake ≥ 3.16 and a C++20 compiler.
+Requires CMake ≥ 3.16, a C++20 compiler and OpenMP. On macOS, install it with `brew install libomp`
+and configure with `-DOpenMP_ROOT=$(brew --prefix libomp)`.
 
 ```bash
 cmake -S . -B build
 cmake --build build
 ctest --test-dir build --output-on-failure   # or: ./test.sh
 ```
+
+## Parallelism (OpenMP)
+
+Per-element quality metrics, sliver detection, 2D Laplacian smoothing and the vertex-neighbour
+construction are parallelised with OpenMP (`parallel for`). Each one is race-free by construction:
+every iteration writes only its own output slot (results are collected into a pre-sized vector, and
+`findSlivers` uses a flag array followed by a serial compaction so the output order is unchanged).
+The number of threads follows `OMP_NUM_THREADS`.
+
+Measured on a 10-core Apple Silicon Mac, Release build, 1.35M tets (3D) and 2M triangles (2D),
+best of 3-5 runs, in seconds:
+
+| Function | 1 thread | 2 | 4 | 8 | 10 | Speedup (10 vs 1) |
+|---|---|---|---|---|---|---|
+| `minAngles` (2D) | 0.1096 | 0.0555 | 0.0293 | 0.0201 | 0.0204 | 5.4x |
+| `tetQualities` | 0.0108 | 0.0059 | 0.0032 | 0.0026 | 0.0026 | 4.1x |
+| `findSlivers` | 0.0172 | 0.0097 | 0.0058 | 0.0051 | 0.0049 | 3.5x |
+| `vertexNeighbours` | 0.5461 | 0.3275 | 0.2179 | 0.1905 | 0.1839 | 3.0x |
+| `laplacianSmooth` (2D), one smoothing pass | 0.0138 | 0.0124 | 0.0067 | 0.0069 | 0.0071 | 1.9x |
+| `laplacianSmooth3d`, 5 sweeps (graph colouring, incl. setup) | 1.8097 | 1.0495 | 0.6916 | 0.5966 | 0.5772 | 3.1x |
+
+Scaling flattens beyond 4 threads, as these loops are short and limited by memory bandwidth.
+
+For `laplacianSmooth` the table shows the cost of one smoothing pass (time of 6 iterations minus
+time of 1, divided by 5), because the call also does serial setup. The setup was optimised first,
+with the same 2M-triangle mesh (1 thread, seconds):
+
+| | before | after | change |
+|---|---|---|---|
+| `boundaryVertices` | 1.39 | 0.26 | `std::map` of edges replaced by sorting packed 64-bit edge keys: 5.4x |
+| `buildNeighbours` | 0.87 | 0.45 | `vector<set<int>>` replaced by `vector<vector<int>>` + sort/unique per vertex (parallel): 1.9x, 2.5x at 10 threads |
+| one smoothing pass | 0.081 | 0.014 | contiguous neighbour lists instead of tree nodes: 5.9x |
+| `laplacianSmooth`, 1 iteration | 2.34 | 0.74 | 3.2x (3.8x on 10 threads: 0.61 s) |
+
+The parallel speedup of a single pass looks lower than before (1.9x vs 3.3x) only because the pass
+itself became much faster: it now takes 7 ms on 10 threads against 25 ms before, which is too short to
+amortise thread startup and is limited by memory bandwidth. The remaining serial part of the setup is the
+fill loop of `buildNeighbours` and `boundaryVertices`.
+
+To reproduce on your machine (Release build, see above for the macOS `libomp` flag):
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+./build/meshkit_omp_bench 200000 1000000    # 3D points, 2D points; thread counts 1, 2, 4 ... all cores
+./build/meshkit_smooth_split 1000000        # setup cost vs one smoothing pass of laplacianSmooth
+```
+
+`laplacianSmooth3d` updates vertices in place (Gauss-Seidel): moving a vertex rewrites its position and
+re-checks the tets around it, so two *neighbouring* vertices cannot be moved at the same time. It is
+parallelised with **graph colouring**: the vertices are coloured greedily so that no two neighbours share a
+colour (about 15-25 colours on a random Delaunay mesh), and the sweep goes colour by colour, with a
+`parallel for` over the vertices of each colour. Vertices of one colour never share a tet, so they cannot
+interfere, and the result does not depend on the number of threads (checked in `tests/test_parallel.cpp`:
+identical points on 1 and 4 threads, no inverted tet, the worst tet never gets worse). It is not bit-identical
+to the old index-order sweep, because the order of the moves differs; the number of kept moves and the mesh
+quality are within about 1% of it. On the 1.35M-tet mesh of the table above it takes 1.81 s on one thread and 0.58 s on ten
+(setup and colouring included). The colouring and the colour-ordered visiting cost some cache locality, so the
+single-thread time is higher than the old serial sweep (measured on a 100k-point mesh, 10 sweeps: 1.62 s
+coloured vs 1.18 s old order, both on one thread).
+
+What is deliberately **not** parallel: Delaunay insertion and sliver flips (they modify shared neighbourhoods),
+and the fill loops of `buildNeighbours` and `boundaryVertices` (they write to shared structures).
 
 ## Usage
 
@@ -269,7 +333,7 @@ output/         generated files (VTK, Nastran, CSV); not committed
   closed STL surface (boundary recovery, removing the outside tets)
 - Restoring the Delaunay property after sliver removal (currently many tets are not Delaunay afterwards)
 - Sliver removal next to the hull, and point insertion for slivers that flips cannot fix
-- Multithreaded smoothing and quality evaluation, with benchmarks on large meshes
+- Multithreaded 3D smoothing (graph colouring) and parallel neighbour-list construction
 - A maximum triangle area, so the mesh can also be graded by size and not only by shape
 - Reading a domain (points, segments, holes) from a file instead of the built-in plate
 - More formats (Gmsh writer, Nastran reader) and quad elements

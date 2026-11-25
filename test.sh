@@ -6,7 +6,8 @@ cd "$(dirname "$0")" || exit 1
 BUILD_DIR="${BUILD_DIR:-build}"
 CXX="${CXX:-g++}"
 CC="${CC:-gcc}"
-FLAGS="-std=c++20 -Wall -Wextra -Wpedantic -Iinclude"
+# OMP_FLAGS: set to -fopenmp (Linux/GCC) to run the parallel loops with threads; empty = serial
+FLAGS="-std=c++20 -Wall -Wextra -Wpedantic -Iinclude $OMP_FLAGS"
 LIB_SRC=$(ls src/*.cpp)          # all library sources, so new files are picked up automatically
 
 mkdir -p "$BUILD_DIR"
@@ -16,7 +17,7 @@ status=0
 # (-ffp-contract=off: the exact arithmetic breaks if the compiler fuses multiply-add)
 $CC -w -ffp-contract=off -c src/predicate.c -o "$BUILD_DIR/predicate.o" || exit 1
 
-for t in test_geometry test_delaunay test_io test_domain test_refine test_topology test_delaunay3d test_refine3d; do
+for t in test_geometry test_delaunay test_io test_domain test_refine test_topology test_delaunay3d test_refine3d test_smoothing test_parallel; do
     echo "===== $t ====="
     if $CXX $FLAGS tests/$t.cpp $LIB_SRC "$BUILD_DIR/predicate.o" -o "$BUILD_DIR/$t"; then
         "$BUILD_DIR/$t" || status=1

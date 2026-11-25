@@ -3,43 +3,68 @@
 #include "quality.hpp"
 
 std::vector<bool> boundaryVertices(const Mesh& mesh) {
-    std::map<std::pair<int,int>, int> edgeCount;
     std::vector<bool> result(mesh.meshPoint.size(), false);
+    std::vector<std::uint64_t> keys;
+    keys.reserve(3 * mesh.meshTriangle.size());
 
     for (const auto& tri : mesh.meshTriangle) {
-        std::pair<int,int> key;
+        uint64_t key;
+        int min, max;
+
         // edge 1: between v0 and v1
-        key = { std::min(tri.v0, tri.v1), std::max(tri.v0, tri.v1) };   
-        edgeCount[key]++;
+        min = std::min(tri.v0, tri.v1);
+        max = std::max(tri.v0, tri.v1);
+        key = (uint64_t(min) << 32) | uint64_t(max);
+        keys.push_back(key);
 
         // edge 2: between v1 and v2
-        key = { std::min(tri.v1, tri.v2), std::max(tri.v1, tri.v2) };   
-        edgeCount[key]++;
+        min = std::min(tri.v1, tri.v2);
+        max = std::max(tri.v1, tri.v2);
+        key = (uint64_t(min) << 32) | uint64_t(max);
+        keys.push_back(key);
 
         // edge 3: between v2 and v0
-        key = { std::min(tri.v2, tri.v0), std::max(tri.v2, tri.v0) };
-        edgeCount[key]++;
+        min = std::min(tri.v2, tri.v0);
+        max = std::max(tri.v2, tri.v0);
+        key = (uint64_t(min) << 32) | uint64_t(max);
+        keys.push_back(key);
     }
 
-    for (const auto& entry : edgeCount) {
-        if (entry.second == 1) {
-            result[entry.first.first]  = true;
-            result[entry.first.second] = true;
+    std::sort(keys.begin(), keys.end());
+
+    std::size_t i = 0;
+    while (i < keys.size()) {
+        std::size_t j = i;
+        while (j < keys.size() && keys[j] == keys[i]) j++;   // keys[i..j) is one edge
+        if (j - i == 1) {
+            // boundary edge: mark both endpoints of keys[i]
+            std::uint64_t k = keys[i];
+            result[static_cast<std::size_t>(k >> 32)]        = true;   // smaller vertex
+            result[static_cast<std::size_t>(k & 0xFFFFFFFF)] = true;   // larger vertex
         }
+        i = j;
     }
 
     return result;
 }
 
-std::vector<std::set<int>> buildNeighbours(const Mesh& mesh) { 
-    std::vector<std::set<int>> neighbours(mesh.meshPoint.size());
+std::vector<std::vector<int>> buildNeighbours(const Mesh& mesh) { 
+    std::vector<std::vector<int>> neighbours(mesh.meshPoint.size());
+
     for (const auto& tri : mesh.meshTriangle) {
-        neighbours[tri.v0].insert(tri.v1);
-        neighbours[tri.v0].insert(tri.v2);
-        neighbours[tri.v1].insert(tri.v0);
-        neighbours[tri.v1].insert(tri.v2);
-        neighbours[tri.v2].insert(tri.v0);
-        neighbours[tri.v2].insert(tri.v1);
+        neighbours[tri.v0].push_back(tri.v1);
+        neighbours[tri.v0].push_back(tri.v2);
+        neighbours[tri.v1].push_back(tri.v0);
+        neighbours[tri.v1].push_back(tri.v2);
+        neighbours[tri.v2].push_back(tri.v0);
+        neighbours[tri.v2].push_back(tri.v1);
+    }
+
+    #pragma omp parallel for
+    for (std::size_t v = 0; v < neighbours.size(); v++) {
+        auto& list = neighbours[v];
+        std::sort(list.begin(), list.end());
+        list.erase(std::unique(list.begin(), list.end()), list.end());
     }
 
     return neighbours;
@@ -52,6 +77,7 @@ void laplacianSmooth(Mesh& mesh, int iterations) {
     for (int iter = 0; iter < iterations; iter++) {
         std::vector<Point> next = mesh.meshPoint;
         
+        #pragma omp parallel for
         for (std::size_t i = 0; i < next.size(); i++) {
             if (neighbours[i].empty()) continue;
             if (!boundary[i]) {
@@ -88,6 +114,7 @@ std::vector<std::vector<int>> vertexTets(const TetMesh& mesh) {
 std::vector<std::set<int>> vertexNeighbours(const TetMesh& mesh, const std::vector<std::vector<int>>& vt) {
     std::vector<std::set<int>> result(vt.size());
 
+    #pragma omp parallel for
     for (std::size_t v = 0; v < vt.size(); ++v) {
         for (const auto& idx : vt[v]) {
             const Tet& tet = mesh.tets[idx];

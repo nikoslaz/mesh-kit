@@ -26,11 +26,12 @@ double minAngle(const Point& a, const Point& b, const Point& c) {
 }
 
 std::vector<double> minAngles(const Mesh& mesh) {
-    std::vector<double> result;
+    std::vector<double> result(mesh.meshTriangle.size());
+    #pragma omp parallel for
     for (std::size_t ti = 0; ti < mesh.meshTriangle.size(); ti++) {
         const Triangle& tri = mesh.meshTriangle[ti];
         double angle = minAngle(mesh.meshPoint[tri.v0], mesh.meshPoint[tri.v1], mesh.meshPoint[tri.v2]) * 180.0 / std::numbers::pi;
-        result.push_back(angle);
+        result[ti] = angle;
     }
     return result;
 }
@@ -112,10 +113,14 @@ double tetRadiusEdgeRatio(const Point3& a, const Point3& b, const Point3& c, con
 }
 
 std::vector<double> tetQualities(const TetMesh& mesh) {
-    std::vector<double> q;
-    q.reserve(mesh.tets.size());
-    for (const auto& t : mesh.tets)
-        q.push_back(tetRadiusRatio(mesh.points[t.v0], mesh.points[t.v1], mesh.points[t.v2], mesh.points[t.v3]));
+    std::vector<double> q(mesh.tets.size());
+
+    #pragma omp parallel for
+    for (std::size_t i = 0; i < mesh.tets.size(); i++) {
+        const Tet& t = mesh.tets[i];
+        q[i] = tetRadiusRatio(mesh.points[t.v0], mesh.points[t.v1], mesh.points[t.v2], mesh.points[t.v3]);
+    }
+
     return q;
 }
 
@@ -137,12 +142,18 @@ double worstQuality(const TetMesh& mesh, const Tet* tets, int count) {
 
 std::vector<int> findSlivers(const TetMesh& mesh, double threshold) {
     std::vector<int> slivers;
+    std::vector<char> flag(mesh.tets.size(), 0);
 
+    #pragma omp parallel for
     for (std::size_t i = 0; i < mesh.tets.size(); i++) {
         const Tet& t = mesh.tets[i];
         if (tetRadiusRatio(mesh.points[t.v0], mesh.points[t.v1], mesh.points[t.v2], mesh.points[t.v3]) < threshold ) {
-            slivers.push_back(static_cast<int>(i));
+            flag[i] = 1;
         }
+    }
+
+    for (std::size_t i = 0; i < flag.size(); i++) {
+        if (flag[i]) slivers.push_back(static_cast<int>(i));
     }
 
     return slivers;

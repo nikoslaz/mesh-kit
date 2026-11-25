@@ -9,7 +9,7 @@
 #include <vector>
 
 std::vector<bool> boundaryVertices(const Mesh& mesh);
-std::vector<std::set<int>> buildNeighbours(const Mesh& mesh);
+std::vector<std::vector<int>> buildNeighbours(const Mesh& mesh);
 void laplacianSmooth(Mesh& mesh, int iterations);
 bool tryMoveVertex(TetMesh& mesh, int v, const Point3& target, const std::vector<int>& tetsAround);
 

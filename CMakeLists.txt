@@ -22,6 +22,9 @@ add_library(meshkit
     src/delaunay3d.cpp
     src/refine3d.cpp
 )
+# Add OpenMP
+find_package(OpenMP REQUIRED)
+target_link_libraries(meshkit PUBLIC OpenMP::OpenMP_CXX)
 # Shewchuk's predicates need every floating-point operation rounded separately: no fused
 # multiply-add (-ffp-contract=off) and never -ffast-math. -w silences his old-style C.
 set_source_files_properties(src/predicate.c PROPERTIES COMPILE_OPTIONS "-w;-ffp-contract=off")
@@ -37,9 +40,17 @@ target_compile_options(meshkit_cli PRIVATE -Wall -Wextra -Wpedantic)
 add_executable(meshkit_bench apps/bench.cpp)
 target_link_libraries(meshkit_bench PRIVATE meshkit)
 
+# OpenMP benchmark
+add_executable(meshkit_omp_bench apps/omp_bench.cpp)
+target_link_libraries(meshkit_omp_bench PRIVATE meshkit)
+
+# 2D smoothing: setup cost vs one smoothing pass
+add_executable(meshkit_smooth_split apps/smooth_split.cpp)
+target_link_libraries(meshkit_smooth_split PRIVATE meshkit)
+
 # Tests:  cmake --build build && ctest --test-dir build
 enable_testing()
-foreach(t test_geometry test_delaunay test_io test_domain test_refine test_topology test_delaunay3d test_refine3d)
+foreach(t test_geometry test_delaunay test_io test_domain test_refine test_topology test_delaunay3d test_refine3d test_smoothing test_parallel)
     add_executable(${t} tests/${t}.cpp)
     target_link_libraries(${t} PRIVATE meshkit)
     add_test(NAME ${t} COMMAND ${t} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
