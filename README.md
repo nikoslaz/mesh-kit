@@ -16,6 +16,16 @@ a config file. A Python script runs it in batch and reports mesh quality.
 (`meshkit_cli plate 1.2 32`). Coloured by each triangle's smallest angle, same colour scale
 in both pictures, viewed in ParaView.*
 
+**Performance highlights** (10-core Apple Silicon, Release build; details in
+[Parallelism (OpenMP)](#parallelism-openmp)):
+
+- OpenMP over quality metrics, sliver detection and neighbour construction:
+  **3.0x to 5.4x** on 10 threads, on meshes of 1.35M tets / 2M triangles
+- 3D Laplacian smoothing parallelised with **graph colouring**: 3.1x, same result for any thread count
+- Profiling first: replacing `std::map`/`std::set` with sorted flat arrays made boundary detection
+  **5.4x faster** and a full 2D smoothing call **3.2x faster**, on a single thread
+- Every parallel loop is tested against a serial reference and across thread counts (CI on Linux and macOS)
+
 ## Smoothing and Delaunay
 
 | Before smoothing (min angle 0.28°) | After 10 Laplacian iterations (min angle 12.3°) |
@@ -168,8 +178,9 @@ topology is consistent (Euler's formula V − E + F = 0 for a plate with one hol
 
 ## Build and test
 
-Requires CMake ≥ 3.16, a C++20 compiler and OpenMP. On macOS, install it with `brew install libomp`
-and configure with `-DOpenMP_ROOT=$(brew --prefix libomp)`.
+Requires CMake ≥ 3.16 and a C++20 compiler. OpenMP is optional but on by default: without it the
+library builds serially (and the OpenMP benchmarks are skipped); `-DMESHKIT_USE_OPENMP=OFF` turns it off.
+On macOS, install it with `brew install libomp` and configure with `-DOpenMP_ROOT=$(brew --prefix libomp)`.
 
 ```bash
 cmake -S . -B build

@@ -22,9 +22,22 @@ add_library(meshkit
     src/delaunay3d.cpp
     src/refine3d.cpp
 )
-# Add OpenMP
-find_package(OpenMP REQUIRED)
-target_link_libraries(meshkit PUBLIC OpenMP::OpenMP_CXX)
+# OpenMP: on by default; without it the library builds serially (the pragmas are ignored).
+option(MESHKIT_USE_OPENMP "Build with OpenMP" ON)
+set(MESHKIT_HAS_OPENMP OFF)
+if(MESHKIT_USE_OPENMP)
+    find_package(OpenMP)
+    if(OpenMP_CXX_FOUND)
+        target_link_libraries(meshkit PUBLIC OpenMP::OpenMP_CXX)
+        set(MESHKIT_HAS_OPENMP ON)
+    else()
+        message(WARNING "OpenMP not found: building serially. On macOS: brew install libomp, "
+                        "then configure with -DOpenMP_ROOT=$(brew --prefix libomp)")
+    endif()
+endif()
+if(NOT MESHKIT_HAS_OPENMP)
+    target_compile_options(meshkit PUBLIC -Wno-unknown-pragmas)
+endif()
 # Shewchuk's predicates need every floating-point operation rounded separately: no fused
 # multiply-add (-ffp-contract=off) and never -ffast-math. -w silences his old-style C.
 set_source_files_properties(src/predicate.c PROPERTIES COMPILE_OPTIONS "-w;-ffp-contract=off")
@@ -40,13 +53,15 @@ target_compile_options(meshkit_cli PRIVATE -Wall -Wextra -Wpedantic)
 add_executable(meshkit_bench apps/bench.cpp)
 target_link_libraries(meshkit_bench PRIVATE meshkit)
 
-# OpenMP benchmark
-add_executable(meshkit_omp_bench apps/omp_bench.cpp)
-target_link_libraries(meshkit_omp_bench PRIVATE meshkit)
+# OpenMP benchmarks (they set the thread count, so they need OpenMP)
+if(MESHKIT_HAS_OPENMP)
+    add_executable(meshkit_omp_bench apps/omp_bench.cpp)
+    target_link_libraries(meshkit_omp_bench PRIVATE meshkit)
 
-# 2D smoothing: setup cost vs one smoothing pass
-add_executable(meshkit_smooth_split apps/smooth_split.cpp)
-target_link_libraries(meshkit_smooth_split PRIVATE meshkit)
+    # 2D smoothing: setup cost vs one smoothing pass
+    add_executable(meshkit_smooth_split apps/smooth_split.cpp)
+    target_link_libraries(meshkit_smooth_split PRIVATE meshkit)
+endif()
 
 # Tests:  cmake --build build && ctest --test-dir build
 enable_testing()
