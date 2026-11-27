@@ -90,6 +90,44 @@ Refinement bounds the radius-edge ratio, which removes the badly shaped tets exc
 coplanar vertices on a sphere): their radius-edge ratio is fine, so the extreme dihedral angles remain.
 Sliver removal (`meshkit_cli tets`) is the step that targets them.
 
+## STL surface to tetrahedra
+
+| Input: closed STL surface (348 triangles) | Output: 4,959 tets, coloured by radius ratio |
+|---|---|
+| ![input STL surface](docs/images/bulbasaur_before.png) | ![volume mesh coloured by quality](docs/images/bulbasaur_after.png) |
+
+*`meshkit_stl tests/data/bulbasaur.STL output/bulbasaur.vtk 3`: a low-poly binary STL filled with
+tets at grid spacing 3. The tets fill 97% of the enclosed volume. Most of the outer skin is dark blue:
+grid points meet the large surface triangles there, and the flat tets (147 below radius ratio 0.1)
+sit against the surface. The inside, where the grid points are, is more regular.*
+
+The pipeline (`stl.hpp`, `volume.hpp`):
+
+1. **Read** ASCII or binary STL (`readSTL` picks the format from the file size, `84 + 50·n` bytes
+   means binary, so a binary file whose header starts with `solid` is still read correctly).
+2. **Weld** the triangle soup: identical corners get one index (`std::map` from coordinates to index).
+3. **Check** the surface is watertight: every edge belongs to exactly two triangles.
+4. **Inside test** with the generalised winding number (Van Oosterom-Strackee solid angle per
+   triangle, summed and divided by 4π: 1 inside, 0 outside). No special cases, unlike ray casting.
+5. **Fill and carve**: surface points plus the grid points that are inside and not too close to a
+   surface point go to `delaunay3d`, which fills the convex hull; tets whose centre is outside are removed.
+
+The inside tests in steps 4 and 5 run with OpenMP (a flag array per candidate, then a serial
+compaction, so the mesh is identical for any thread count). They get about 3x faster on 4 cores; the
+serial `delaunay3d` is then most of the time (`meshkit_volume_bench`):
+
+| spacing | tets | 1 thread | 2 threads | 4 threads | `delaunay3d` alone |
+|---|---|---|---|---|---|
+| 1.0 | 129,269 | 1.58 s | 1.27 s | 1.09 s | 0.77 s |
+| 0.7 | 379,620 | 7.19 s | 6.44 s | 6.55 s | 4.58 s |
+
+*Measured on a 4-core Linux VM, `-O2`.*
+
+The mesh does not conform to the input surface: Delaunay is free to cut across it, so only 121 of
+the 348 input triangles appear exactly as tet faces, and carving can leave tets that poke slightly
+through the skin in narrow concave regions. Recovering the surface triangles (boundary recovery)
+is the next step.
+
 ## Features
 
 - **Delaunay triangulation** (Bowyer-Watson) using robust adaptive-precision orientation and
@@ -111,6 +149,9 @@ Sliver removal (`meshkit_cli tets`) is the step that targets them.
   encroached by existing vertices are always split first. On 1,000 random points plus the cube
   corners: 4,441 points and 19,630 tets in 0.4 s, every tet within the limit, the mesh still
   Delaunay, and slivers below 0.1 down from 803 to 132 (see `docs/benchmarks.md`).
+- **STL to tetrahedra**: ASCII and binary STL reader, vertex welding, watertightness check,
+  inside test with the generalised winding number, and volume meshing by Delaunay fill and carve
+  (inside tests parallelised with OpenMP). See *STL surface to tetrahedra* above.
 - **Quality mesh generation** (Ruppert's algorithm): give it a boundary (points, segments,
   holes) and a limit on the radius-edge ratio, and it returns a mesh whose triangles all
   respect the limit, with every boundary segment kept as mesh edges (see below).
@@ -323,10 +364,11 @@ It also prints a histogram of the minimum angles before and after smoothing for 
 
 ```
 include/        public headers (mesh, geometry, delaunay, delaunay3d, domain, refine, refine3d, topology, quality,
-                smoothing, mesh_io, vtk_writer, predicate)
+                smoothing, mesh_io, vtk_writer, predicate, stl, volume)
 src/            library implementation (libmeshkit); predicate.c is Shewchuk's C code
 apps/main.cpp   meshkit_cli
-tests/          unit tests (geometry, Delaunay 2D/3D, sliver removal, domain, refinement 2D/3D, topology, I/O),
+apps/stl_mesh.cpp  meshkit_stl: STL surface to tets, VTK coloured by radius ratio
+tests/          unit tests (geometry, Delaunay 2D/3D, sliver removal, domain, refinement 2D/3D, topology, I/O, STL),
                 sample config and meshes in tests/data/
 scripts/        Python sample generator and batch quality report
 docs/images/    screenshots used in this README
@@ -356,8 +398,9 @@ output/         generated files (VTK, Nastran, CSV); not committed
 
 ## Roadmap
 
-- 3D refinement: check only what each insertion changed (now about quadratic), then meshing a
-  closed STL surface (boundary recovery, removing the outside tets)
+- 3D refinement: check only what each insertion changed (now about quadratic)
+- STL meshing: boundary recovery so every input triangle is kept, a point-to-triangle distance
+  instead of point-to-vertex when placing grid points, and sliver removal on the result
 - Restoring the Delaunay property after sliver removal (currently many tets are not Delaunay afterwards)
 - Sliver removal next to the hull, and point insertion for slivers that flips cannot fix
 - Multithreaded 3D smoothing (graph colouring) and parallel neighbour-list construction
@@ -369,6 +412,11 @@ output/         generated files (VTK, Nastran, CSV); not committed
 
 `src/predicate.c` is Jonathan Richard Shewchuk's robust predicates code (public domain),
 from <https://www.cs.cmu.edu/~quake/robust.html>. It is compiled as C and left unmodified.
+
+`tests/data/bulbasaur.STL` is a low-poly Bulbasaur model from Thingiverse
+(<https://www.thingiverse.com/thing:327753/files>), used only as test input and for the
+screenshots. Bulbasaur and Pokémon are trademarks of Nintendo, Creatures Inc. and GAME FREAK inc.;
+this project is not affiliated with or endorsed by them.
 
 ## License
 

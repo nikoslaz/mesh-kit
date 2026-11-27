@@ -21,6 +21,8 @@ add_library(meshkit
     src/topology.cpp
     src/delaunay3d.cpp
     src/refine3d.cpp
+    src/stl.cpp
+    src/volume.cpp
 )
 # OpenMP: on by default; without it the library builds serially (the pragmas are ignored).
 option(MESHKIT_USE_OPENMP "Build with OpenMP" ON)
@@ -49,6 +51,11 @@ add_executable(meshkit_cli apps/main.cpp)
 target_link_libraries(meshkit_cli PRIVATE meshkit)
 target_compile_options(meshkit_cli PRIVATE -Wall -Wextra -Wpedantic)
 
+# STL -> tetrahedra: meshkit_stl input.stl output.vtk [spacing]
+add_executable(meshkit_stl apps/stl_mesh.cpp)
+target_link_libraries(meshkit_stl PRIVATE meshkit)
+target_compile_options(meshkit_stl PRIVATE -Wall -Wextra -Wpedantic)
+
 # Benchmark (use -DCMAKE_BUILD_TYPE=Release)
 add_executable(meshkit_bench apps/bench.cpp)
 target_link_libraries(meshkit_bench PRIVATE meshkit)
@@ -61,11 +68,15 @@ if(MESHKIT_HAS_OPENMP)
     # 2D smoothing: setup cost vs one smoothing pass
     add_executable(meshkit_smooth_split apps/smooth_split.cpp)
     target_link_libraries(meshkit_smooth_split PRIVATE meshkit)
+
+    # STL -> tets: meshVolume time vs thread count
+    add_executable(meshkit_volume_bench apps/volume_bench.cpp)
+    target_link_libraries(meshkit_volume_bench PRIVATE meshkit)
 endif()
 
 # Tests:  cmake --build build && ctest --test-dir build
 enable_testing()
-foreach(t test_geometry test_delaunay test_io test_domain test_refine test_topology test_delaunay3d test_refine3d test_smoothing test_parallel test_quality3d)
+foreach(t test_geometry test_delaunay test_io test_domain test_refine test_topology test_delaunay3d test_refine3d test_smoothing test_parallel test_quality3d test_stl)
     add_executable(${t} tests/${t}.cpp)
     target_link_libraries(${t} PRIVATE meshkit)
     add_test(NAME ${t} COMMAND ${t} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
