@@ -82,13 +82,11 @@ foreach(t test_geometry test_delaunay test_io test_domain test_refine test_topol
     add_test(NAME ${t} COMMAND ${t} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endforeach()
 
-# Qt GUI: -DMESHKIT_BUILD_GUI=ON
-find_package(Qt6 REQUIRED COMPONENTS Widgets Concurrent)
+# Qt GUI (optional, needs Qt 6): -DMESHKIT_BUILD_GUI=ON
 option(MESHKIT_BUILD_GUI "Build the Qt GUI" OFF)
 if(MESHKIT_BUILD_GUI)
-    find_package(Qt6 REQUIRED COMPONENTS Widgets)
+    find_package(Qt6 REQUIRED COMPONENTS Widgets Concurrent)
     qt_standard_project_setup()
     qt_add_executable(meshkit_gui apps/gui.cpp)
-    target_link_libraries(meshkit_gui PRIVATE meshkit Qt6::Widgets)
-endif() 
-target_link_libraries(meshkit_gui PRIVATE meshkit Qt6::Widgets Qt6::Concurrent)
+    target_link_libraries(meshkit_gui PRIVATE meshkit Qt6::Widgets Qt6::Concurrent)
+endif()

@@ -3,12 +3,14 @@
 [![CI](https://github.com/nikoslaz/mesh-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/nikoslaz/mesh-kit/actions/workflows/ci.yml)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-blue)
 ![OpenMP](https://img.shields.io/badge/parallel-OpenMP-orange)
+![Qt 6](https://img.shields.io/badge/GUI-Qt%206-41cd52)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 A C++20 mesh generation toolkit for **2D triangle** and **3D tetrahedral** meshes: robust Delaunay
 triangulation, quality meshing with **Ruppert's algorithm**, **3D Delaunay refinement**, **sliver removal**,
 **volume meshing of closed STL surfaces**, quality metrics, smoothing, and Gmsh / VTK / Nastran I/O.
 The hot loops run in parallel with **OpenMP**, and every parallel result is tested against a serial reference.
+A small **Qt 6 desktop app** drives the STL-to-tets pipeline from a window.
 
 | Boundary only: min angle 4.4°, 40 triangles | After Ruppert refinement: min angle 24.8°, 196 triangles |
 |---|---|
@@ -27,6 +29,8 @@ Coloured by each triangle's smallest angle, same colour scale in both, viewed in
 - **Performance:** OpenMP gives **3.0× to 5.4× on 10 threads** on meshes of 1.35M tets / 2M triangles,
   3D smoothing is parallelised with **graph colouring**, and profiling-driven data-structure changes made
   boundary detection **5.4× faster** on a single thread.
+- **Desktop GUI (Qt 6):** pick an STL, mesh it on a background thread (`QtConcurrent`) so the window
+  stays responsive, and see point, tet and bad-tet counts when it finishes.
 - **Tested:** 12 test suites in CI on Linux and macOS, covering geometry, Delaunay 2D/3D, refinement,
   sliver removal, topology, I/O, STL and parallel consistency.
 
@@ -36,6 +40,7 @@ Coloured by each triangle's smallest angle, same colour scale in both, viewed in
 - [2D: Delaunay, quality meshing and smoothing](#2d-delaunay-quality-meshing-and-smoothing)
 - [3D: Delaunay, refinement and sliver removal](#3d-delaunay-refinement-and-sliver-removal)
 - [STL surface to tetrahedra](#stl-surface-to-tetrahedra)
+- [Desktop GUI (Qt)](#desktop-gui-qt)
 - [Parallelism (OpenMP)](#parallelism-openmp)
 - [Mesh I/O and batch processing](#mesh-io-and-batch-processing)
 - [Design notes](#design-notes)
@@ -66,6 +71,16 @@ ctest --test-dir build --output-on-failure   # or: ./test.sh
 ```
 
 All commands write VTK files to `output/` (open them in ParaView) and print a quality report.
+
+The Qt GUI is optional and off by default, so the core library and CI do not need Qt
+(macOS: `brew install qt`):
+
+```bash
+cmake -S . -B build-gui -DMESHKIT_BUILD_GUI=ON \
+  -DCMAKE_PREFIX_PATH="$(brew --prefix qt);$(brew --prefix libomp)"
+cmake --build build-gui --target meshkit_gui
+./build-gui/meshkit_gui                 # run from the repo root: it writes to output/
+```
 
 From C++:
 
@@ -215,6 +230,24 @@ on 4 cores, after which the serial `delaunay3d` dominates (`meshkit_volume_bench
 The mesh does not conform to the surface yet: only 121 of the 348 input triangles appear exactly as tet
 faces, and carving can leave tets that poke slightly through narrow concave regions (see the roadmap).
 
+## Desktop GUI (Qt)
+
+`meshkit_gui` (`apps/gui.cpp`) is a Qt 6 Widgets front-end for the STL pipeline above:
+
+1. **Select file** opens a file dialog filtered to `.stl`. Cancelling keeps the previous selection.
+2. **Mesh** reads and welds the surface, refuses it with a message if it is not watertight, then runs
+   `meshVolume` (spacing 1.0), computes tet quality and writes `output/gui_mesh.vtk` for ParaView.
+   The label then shows the number of points, tets and bad tets (radius ratio below 0.1).
+3. **Reset** clears the selection.
+
+Meshing runs off the UI thread so the event loop keeps repainting and handling input:
+
+- `QtConcurrent::run` starts the mesher on a worker thread with its own copy of the surface, so the
+  two threads share no data.
+- The worker never touches widgets. It returns a small `MeshResult`, and a `QFutureWatcher` emits
+  `finished` on the UI thread, where the label is updated and the Mesh button is re-enabled.
+- The Mesh button is disabled during a run, so a second run cannot start on top of the first.
+
 ## Parallelism (OpenMP)
 
 Quality metrics, sliver detection, 2D smoothing and vertex-neighbour construction use `parallel for`. Each
@@ -339,7 +372,7 @@ grid_50_jitter.msh        2601    5000        0.22      43.91        35.66      
 include/            public headers (mesh, geometry, delaunay, delaunay3d, domain, refine, refine3d,
                     topology, quality, smoothing, mesh_io, vtk_writer, predicate, stl, volume)
 src/                library implementation (libmeshkit); predicate.c is Shewchuk's code
-apps/               meshkit_cli, meshkit_stl and the benchmarks
+apps/               meshkit_cli, meshkit_stl, meshkit_gui (Qt) and the benchmarks
 tests/              unit tests, sample config and meshes in tests/data/
 scripts/            Python sample generator and batch quality report
 docs/               benchmarks and the screenshots used here
@@ -355,6 +388,7 @@ output/             generated files (VTK, Nastran, CSV); not committed
   points for slivers that flips cannot fix
 - **2D:** a maximum triangle area for size grading, and reading a domain from a file
 - **Formats:** a Gmsh writer, a Nastran reader, quad elements
+- **GUI:** a spacing input, a progress bar and cancel button, and an embedded 3D view of the result
 
 ## Credits
 
