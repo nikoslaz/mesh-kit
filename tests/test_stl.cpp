@@ -213,6 +213,14 @@ int main() {
           throws<std::runtime_error>([&] { meshVolume(holed, 1.0); }));
     check("meshVolume rejects spacing 0",
           throws<std::runtime_error>([&] { meshVolume(w, 0.0); }));
+    {
+        TetMesh imp = meshVolume(bulbW, 3.0);
+        auto countBad = [&] { int b = 0; for (double q : tetQualities(imp)) if (q < 0.1) ++b; return b; };
+        int badBefore = countBad();
+        improveSlivers(imp, 0.1, 3);
+        int badAfter = countBad();
+        check("improveSlivers on the STL volume: fewer tets below 0.1", badAfter < badBefore);
+    }
 #ifdef _OPENMP
     {
         int before = omp_get_max_threads();
